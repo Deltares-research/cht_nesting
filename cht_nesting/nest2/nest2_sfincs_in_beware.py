@@ -1,179 +1,183 @@
-"""Nest 2 script for nesting a SFINCS model within a BEWARE model.
+"""
+Nest 2 script for nesting a hydromt_sfincs SfincsModel within a BEWARE model.
 
-Reads water level (flow) or infragravity wave forcing (wave) from BEWARE output
-and sets them as boundary conditions on the detail SFINCS model.
+Reads water level (WL + R2_setup) time series from BEWARE output and sets them
+as water level boundary conditions on the detail SfincsModel.
+
+Only the ``"flow"`` option is implemented; BEWARE wave (infragravity) output is
+not applicable to SfincsModel SnapWave boundary conditions.
 """
 
 import datetime
 import os
-from typing import Any, Optional
+from typing import Any, List, Optional, Tuple
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import xarray as xr
-from cht_sfincs.sfincs import FlowBoundaryPoint, WaveMakerForcingPoint
 from pyproj import Transformer
+from shapely.geometry import Point
 
 
 def nest2_sfincs_in_beware(
     overall: Any,
     detail: Any,
+    obs_point_prefix: Optional[str] = None,
     output_path: Optional[str] = None,
     output_file: Optional[str] = None,
-    boundary_water_level_correction: float = 0,
-    option: Optional[str] = None,
+    boundary_water_level_correction: float = 0.0,
+    option: Optional[str] = "flow",
     bc_path: Optional[str] = None,
     **kwargs: Any,
 ) -> None:
-    """Nest a SFINCS model within a BEWARE model.
+    """Nest a hydromt_sfincs SfincsModel within a BEWARE model (flow BCs only).
 
-    Finds BEWARE offshore (flow) or coastal (wave) output locations inside
-    the detail model's bounding box, extracts the relevant time series, and
-    sets them as boundary conditions on the SFINCS model.
+    Finds BEWARE offshore output locations inside (or near) the detail model's
+    bounding box, extracts WL + R2_setup time series, and sets them as water
+    level boundary conditions on the detail SfincsModel via
+    ``detail.water_level.set_timeseries()``.
+
+    The bounding box of the detail model is expanded by 10 % in each direction
+    before filtering BEWARE stations, so that points lying on or just outside
+    the exact boundary are included.
 
     Parameters
     ----------
     overall : BEWARE
-        The coarse BEWARE model.  Must expose ``path`` and ``crs``.
-    detail : SFINCS
-        The fine SFINCS model that receives boundary conditions.
+        The coarse BEWARE model.  Must expose:
+
+        * ``path`` – directory containing the BEWARE output file.
+        * ``crs`` – :class:`~pyproj.CRS` of the BEWARE coordinate system.
+
+    detail : hydromt_sfincs.SfincsModel
+        The fine SfincsModel that receives the water level boundary conditions.
+        Must expose:
+
+        * ``bounds`` – ``(xmin, ymin, xmax, ymax)`` tuple in the model's CRS.
+        * ``crs`` – :class:`~pyproj.CRS` of the detail model.
+        * ``water_level`` – boundary condition component with ``clear()``,
+          ``set_locations()``, ``set_timeseries()``, and ``write()`` methods.
+
+    obs_point_prefix : str, optional
+        Unused for BEWARE nesting (boundary points are named by index).
+        Accepted for interface consistency.
     output_path : str, optional
-        Directory containing the BEWARE output files.
-        Defaults to ``overall.path``.
+        Directory containing the BEWARE output files.  Defaults to
+        ``overall.path``.
     output_file : str, optional
         Name of the BEWARE output file.  Defaults to ``"beware_his.nc"``.
     boundary_water_level_correction : float, optional
-        Uniform offset (metres) added to flow boundary water levels.
-        Defaults to ``0``.
+        Uniform offset (metres) added to every boundary time series.  Useful
+        for datum corrections.  Defaults to ``0.0``.
     option : str, optional
-        Nesting option: ``"flow"`` or ``"wave"``.
+        Nesting option; only ``"flow"`` is supported.  Defaults to ``"flow"``.
     bc_path : str, optional
-        If provided, write boundary conditions to disk.
+        If provided, write the boundary conditions to disk by calling
+        ``detail.water_level.write()`` after setting.  The value of *bc_path*
+        is not used directly — writing goes to the model's configured root.
     **kwargs : Any
-        Extra keyword arguments are silently ignored.
+        Extra keyword arguments are accepted and silently ignored so that the
+        function can be called uniformly through the :func:`nest2` dispatcher.
 
     Returns
     -------
     None
+
+    Raises
+    ------
+    NotImplementedError
+        If *option* is anything other than ``"flow"``.
+    ValueError
+        If no BEWARE output locations are found within the (expanded) bounding
+        box of the detail model.
     """
+    if not output_path:
+        output_path = overall.path
     if not output_file:
         output_file = "beware_his.nc"
-    # Get bounding box for sfincs model
-    # Convert bbox to beware crs
 
-    x_range, y_range = detail.bounding_box(crs=overall.crs)
-    dx = (x_range[1] - x_range[0]) / 10
-    dy = (y_range[1] - y_range[0]) / 10
-    x_range[0] = x_range[0] - dx
-    x_range[1] = x_range[1] + dx
-    y_range[0] = y_range[0] - dy
-    y_range[1] = y_range[1] + dy
+    if option != "flow":
+        raise NotImplementedError(
+            "Only option='flow' is implemented for nest2_sfincs_in_beware. "
+            "BEWARE infragravity wave output is not applicable to SfincsModel SnapWave BCs."
+        )
 
-    # Read BEWARE offshore locations
-    if not output_path:
-        # Path of the overall output time series
-        output_path = overall.path
+    # Transform detail model bounding box to BEWARE CRS.
+    xmin, ymin, xmax, ymax = detail.bounds
+    transformer_to_overall = Transformer.from_crs(
+        detail.crs, overall.crs, always_xy=True
+    )
+    corners_x: Tuple[float, ...] = transformer_to_overall.transform(
+        [xmin, xmax, xmin, xmax], [ymin, ymin, ymax, ymax]
+    )[0]
+    corners_y: Tuple[float, ...] = transformer_to_overall.transform(
+        [xmin, xmax, xmin, xmax], [ymin, ymin, ymax, ymax]
+    )[1]
+    x_range: List[float] = [min(corners_x), max(corners_x)]
+    y_range: List[float] = [min(corners_y), max(corners_y)]
 
-    file_name = os.path.join(output_path, output_file)
+    # Expand bounding box by 10 % to include stations on or near the boundary.
+    dx = (x_range[1] - x_range[0]) / 10.0
+    dy = (y_range[1] - y_range[0]) / 10.0
+    x_range[0] -= dx
+    x_range[1] += dx
+    y_range[0] -= dy
+    y_range[1] += dy
 
-    # Open netcdf file
+    # Open BEWARE output and find stations within the expanded bounding box.
+    file_name: str = os.path.join(output_path, output_file)
     ddd = xr.open_dataset(file_name)
 
-    if option == "flow":
-        xb = ddd.x_off.values
-        yb = ddd.y_off.values
+    xb: np.ndarray = ddd.x_off.values
+    yb: np.ndarray = ddd.y_off.values
+    inear: np.ndarray = np.where(
+        (xb > x_range[0]) & (xb < x_range[1]) & (yb > y_range[0]) & (yb < y_range[1])
+    )[0]
+    xb = xb[inear]
+    yb = yb[inear]
+    nb: int = xb.size
 
-        # Find beware locations in bounding box
-        inear = np.where(
-            (xb > x_range[0])
-            & (xb < x_range[1])
-            & (yb > y_range[0])
-            & (yb < y_range[1])
+    if nb == 0:
+        ddd.close()
+        raise ValueError(
+            "No BEWARE output locations found within the detail model bounding box."
         )
-        xb = xb[inear]
-        yb = yb[inear]
-        nb = xb.size
 
-        # Clear existing flow boundary points
-        detail.flow_boundary_point = []
+    # Transform selected BEWARE locations to the detail model CRS.
+    transformer_to_detail = Transformer.from_crs(
+        overall.crs, detail.crs, always_xy=True
+    )
+    xs: np.ndarray
+    ys: np.ndarray
+    xs, ys = transformer_to_detail.transform(xb, yb)
 
-        # Convert to coordinate system of detail model
-        transformer = Transformer.from_crs(overall.crs, detail.crs, always_xy=True)
+    # Replace existing water level boundary locations on the detail model.
+    names: List[str] = [str(ip + 1).zfill(4) for ip in range(nb)]
+    gdf_new = gpd.GeoDataFrame(
+        {"name": names},
+        geometry=[Point(x, y) for x, y in zip(xs, ys)],
+        crs=detail.crs,
+    )
+    detail.water_level.clear()
+    detail.water_level.set_locations(gdf_new)
 
-        for ip in range(nb):
-            name = str(ip + 1).zfill(4)
-            x, y = transformer.transform(xb[ip], yb[ip])
-            point = FlowBoundaryPoint(x, y, name=name)
-            detail.flow_boundary_point.append(point)
+    # Parse BEWARE time axis (seconds since 1970-01-01). Naive timestamps, as
+    # hydromt_sfincs compares them with the (naive) model times.
+    tref = datetime.datetime(1970, 1, 1)
+    tsec: np.ndarray = ddd.time.values  # int64 array of epoch seconds
+    times = pd.DatetimeIndex([tref + datetime.timedelta(seconds=int(t)) for t in tsec])
 
-        # Extract data and set water level boundary conditions
-        tref = datetime.datetime(1970, 1, 1)
-        tsec = ddd.time.values  # array of int64
-        times = tref + tsec * datetime.timedelta(seconds=1)
-
-        for ip, point in enumerate(detail.flow_boundary_point):
-            point.data = (
-                pd.Series(ddd.WL.values[inear[0][ip], :], index=times)
-                + pd.Series(ddd.R2_setup.values[inear[0][ip], :], index=times)
-                + boundary_water_level_correction
-            )
-
-        if bc_path is not None:
-            detail.write_flow_boundary_conditions(
-                file_name=os.path.join(bc_path, detail.input.bzsfile)
-            )
-
-    elif option == "wave":
-        xb = ddd.x_coast.values
-        yb = ddd.y_coast.values
-
-        # Find beware locations in bounding box
-        inear = np.where(
-            (xb > x_range[0])
-            & (xb < x_range[1])
-            & (yb > y_range[0])
-            & (yb < y_range[1])
-        )
-        xb = xb[inear]
-        yb = yb[inear]
-        nb = xb.size
-
-        # Clear existing flow boundary points
-        detail.wavemaker_forcing_point = []
-
-        # Find wave boundary forcing at intersection wfp file and beware transects
-        # Load sfincs.wfp, find intersect with wfp and beware transect.
-
-        # Convert to coordinate system of detail model
-        transformer = Transformer.from_crs(overall.crs, detail.crs, always_xy=True)
-
-        for ip in range(nb):
-            name = str(ip + 1).zfill(4)
-            x, y = transformer.transform(xb[ip], yb[ip])
-            point = WaveMakerForcingPoint(x, y, name=name)
-            detail.wavemaker_forcing_point.append(point)
-
-        # Extract data and set water level boundary conditions
-        tref = datetime.datetime(1970, 1, 1)
-        tsec = ddd.time.values  # array of int64
-        times = tref + tsec * datetime.timedelta(seconds=1)
-
-        for ip, point in enumerate(detail.wavemaker_forcing_point):
-            df = pd.DataFrame()
-            df["hm0_ig"] = ddd.hm0_ig.values[inear[0][ip], :]
-            df["tp_ig"] = ddd.tp_ig.values[inear[0][ip], :]
-            df["setup"] = ddd.setup.values[inear[0][ip], :]
-            df["time"] = times
-            df = df.set_index("time")
-
-            df["hm0_ig"] = df["hm0_ig"].replace(np.nan, 0.1)
-            df["tp_ig"] = df["tp_ig"].replace(np.nan, 60.0)
-            df["setup"] = df["setup"].replace(np.nan, 0.0)
-
-            point.data = df
+    # Build the BC DataFrame: integer GDF-index columns matched to time index.
+    df_bcs = pd.DataFrame(index=times)
+    for ip in range(nb):
+        wl: np.ndarray = ddd.WL.values[inear[ip], :]
+        setup: np.ndarray = ddd.R2_setup.values[inear[ip], :]
+        df_bcs[ip] = wl + setup + boundary_water_level_correction
 
     ddd.close()
 
+    detail.water_level.set_timeseries(df_bcs)
+
     if bc_path is not None:
-        detail.write_whi_file(file_name=os.path.join(bc_path, detail.input.whifile))
-        detail.write_wti_file(file_name=os.path.join(bc_path, detail.input.wtifile))
+        detail.water_level.write()

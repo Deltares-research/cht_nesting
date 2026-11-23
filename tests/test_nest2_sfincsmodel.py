@@ -7,7 +7,8 @@ Covered combinations
 * nest2_sfincs_in_sfincs       — overall=SfincsModel,  detail=SfincsModel
 * nest2_sfincs_in_delft3dfm    — overall=Delft3DFM,    detail=SfincsModel
 * nest2_sfincs_in_hurrywave    — overall=HurryWave,    detail=SfincsModel
-* nest2_beware_in_sfincs       — overall=BEWARE,       detail=SfincsModel
+* nest2_sfincs_in_beware       — overall=BEWARE,       detail=SfincsModel
+* nest2_beware_in_sfincs       — overall=SfincsModel,  detail=BEWARE
 
 Each combination is tested for:
   - Basic "happy path" (BCs are set, no exception raised)
@@ -38,6 +39,7 @@ from conftest import (
 )
 
 from cht_nesting.nest2.nest2_beware_in_sfincs import nest2_beware_in_sfincs
+from cht_nesting.nest2.nest2_sfincs_in_beware import nest2_sfincs_in_beware
 from cht_nesting.nest2.nest2_sfincs_in_delft3dfm import nest2_sfincs_in_delft3dfm
 from cht_nesting.nest2.nest2_sfincs_in_hurrywave import nest2_sfincs_in_hurrywave
 from cht_nesting.nest2.nest2_sfincs_in_sfincs import nest2_sfincs_in_sfincs
@@ -403,11 +405,11 @@ class TestNest2SfincsInHurrywave:
 
 
 # ---------------------------------------------------------------------------
-# nest2_beware_in_sfincs
+# nest2_sfincs_in_beware
 # ---------------------------------------------------------------------------
 
 
-class TestNest2BewareInSfincs:
+class TestNest2SfincsInBeware:
     """Tests for overall=BEWARE, detail=SfincsModel (SfincsModel nested in BEWARE)."""
 
     def test_basic(
@@ -417,7 +419,7 @@ class TestNest2BewareInSfincs:
     ) -> None:
         """Basic nesting sets water level BCs without error."""
         overall = make_mock_beware(beware_his_path.parent)
-        nest2_beware_in_sfincs(
+        nest2_sfincs_in_beware(
             overall,
             detail_model_wl,
             output_path=str(beware_his_path.parent),
@@ -436,7 +438,7 @@ class TestNest2BewareInSfincs:
         """
         overall = make_mock_beware(beware_his_path.parent)
         correction = 0.3
-        nest2_beware_in_sfincs(
+        nest2_sfincs_in_beware(
             overall,
             detail_model_wl,
             output_path=str(beware_his_path.parent),
@@ -453,7 +455,7 @@ class TestNest2BewareInSfincs:
         """output_path defaults to overall.path."""
         overall = make_mock_beware(beware_his_path.parent)
         overall.path = str(beware_his_path.parent)
-        nest2_beware_in_sfincs(
+        nest2_sfincs_in_beware(
             overall,
             detail_model_wl,
         )
@@ -467,7 +469,7 @@ class TestNest2BewareInSfincs:
         """NotImplementedError is raised when option != 'flow'."""
         overall = make_mock_beware(beware_his_path.parent)
         with pytest.raises(NotImplementedError):
-            nest2_beware_in_sfincs(
+            nest2_sfincs_in_beware(
                 overall,
                 detail_model_wl,
                 output_path=str(beware_his_path.parent),
@@ -489,7 +491,7 @@ class TestNest2BewareInSfincs:
             property(lambda self: (1_000_000.0, 1_000_000.0, 2_000_000.0, 2_000_000.0)),
         )
         with pytest.raises(ValueError, match="No BEWARE output locations"):
-            nest2_beware_in_sfincs(
+            nest2_sfincs_in_beware(
                 overall,
                 detail_model_wl,
                 output_path=str(beware_his_path.parent),
@@ -503,10 +505,86 @@ class TestNest2BewareInSfincs:
     ) -> None:
         """Passing bc_path calls detail.water_level.write() without error."""
         overall = make_mock_beware(beware_his_path.parent)
-        nest2_beware_in_sfincs(
+        nest2_sfincs_in_beware(
             overall,
             detail_model_wl,
             output_path=str(beware_his_path.parent),
             bc_path=str(tmp_path),
         )
         assert "bzs" in detail_model_wl.water_level.data
+
+
+# ---------------------------------------------------------------------------
+# nest2_beware_in_sfincs
+# ---------------------------------------------------------------------------
+
+
+class _Point:
+    def __init__(self, name):
+        self.name = name
+        self.data = None
+
+
+class _Input:
+    bzsfile = "beware.bzs"
+
+
+class _MockBeware:
+    """Minimal BEWARE detail model: flow boundary points and a bzs writer."""
+
+    def __init__(self, names):
+        self.name = OBS_PREFIX
+        self.flow_boundary_point = [_Point(n) for n in names]
+        self.input = _Input()
+        self.written = None
+
+    def write_flow_boundary_conditions(self, file_name=None):
+        self.written = file_name
+
+
+class TestNest2BewareInSfincs:
+    """Tests for overall=SfincsModel, detail=BEWARE (BEWARE nested in SFINCS)."""
+
+    NAMES = [str(i + 1).zfill(4) for i in range(N_POINTS)]
+
+    def test_basic(self, sfincs_his_path: Path, wl_values: np.ndarray) -> None:
+        """Water levels at the matching stations end up on the BEWARE points."""
+        overall = make_mock_overall_sfincs(sfincs_his_path.parent)
+        detail = _MockBeware(self.NAMES)
+        nest2_beware_in_sfincs(overall, detail)
+        for icol, point in enumerate(detail.flow_boundary_point):
+            assert isinstance(point.data, pd.Series)
+            assert len(point.data) == N_TIMES
+            np.testing.assert_allclose(point.data.values, wl_values[:, icol])
+        assert detail.written is None
+
+    def test_correction_and_write(
+        self, tmp_path: Path, sfincs_his_path: Path, wl_values: np.ndarray
+    ) -> None:
+        """The correction is added and bc_path writes the bzs file."""
+        overall = make_mock_overall_sfincs(sfincs_his_path.parent)
+        detail = _MockBeware(self.NAMES)
+        nest2_beware_in_sfincs(
+            overall,
+            detail,
+            output_path=str(sfincs_his_path.parent),
+            boundary_water_level_correction=0.3,
+            bc_path=str(tmp_path),
+        )
+        np.testing.assert_allclose(
+            detail.flow_boundary_point[0].data.values, wl_values[:, 0] + 0.3
+        )
+        assert detail.written == str(tmp_path / "beware.bzs")
+
+    def test_missing_station_raises(self, sfincs_his_path: Path) -> None:
+        """A boundary point without a station in the his file raises ValueError."""
+        overall = make_mock_overall_sfincs(sfincs_his_path.parent)
+        detail = _MockBeware(["9999"])
+        with pytest.raises(ValueError, match="not found"):
+            nest2_beware_in_sfincs(overall, detail)
+
+    def test_option_wave_raises(self, sfincs_his_path: Path) -> None:
+        """Only the flow option is implemented."""
+        overall = make_mock_overall_sfincs(sfincs_his_path.parent)
+        with pytest.raises(NotImplementedError):
+            nest2_beware_in_sfincs(overall, _MockBeware(self.NAMES), option="wave")

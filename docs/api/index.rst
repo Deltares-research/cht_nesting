@@ -211,4 +211,5 @@ BEWARE as overall model
 
 ``nest2_sfincs_in_beware``
    Reads water level (WL) and wave setup (R2_setup) from BEWARE output and
-   sets boundary conditions on the detail SFINCS model.
+   sets water-level boundary conditions on the detail SFINCS model
+   (hydromt_sfincs ``SfincsModel``; only the ``"flow"`` option).

@@ -142,7 +142,7 @@ def hurrywave_his_path(tmp_path, sim_times) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Synthetic beware_his.nc (used by nest2_beware_in_sfincsmodel)
+# Synthetic beware_his.nc (used by nest2_sfincs_in_beware)
 # ---------------------------------------------------------------------------
 
 

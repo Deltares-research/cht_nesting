@@ -167,9 +167,9 @@ def nest2(
 
     elif overall_type == "beware":
         if detail_type == "sfincs":
-            from .nest2_beware_in_sfincs import nest2_beware_in_sfincs
+            from .nest2_sfincs_in_beware import nest2_sfincs_in_beware
 
-            nest2_fcn = nest2_beware_in_sfincs
+            nest2_fcn = nest2_sfincs_in_beware
 
     if nest2_fcn is None:
         print("Nesting step 2 not implemented for this combination of models")

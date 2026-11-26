@@ -361,9 +361,8 @@ class TestNest2SfincsInHurrywave:
         hurrywave_his_path: Path,
         detail_model_sw,
     ) -> None:
-        """output_path defaults to overall.path."""
+        """output_path defaults to the root of the overall HurrywaveModel."""
         overall = make_mock_hurrywave(hurrywave_his_path.parent)
-        overall.path = str(hurrywave_his_path.parent)
         nest2_sfincs_in_hurrywave(
             overall,
             detail_model_sw,

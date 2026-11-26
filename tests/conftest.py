@@ -274,9 +274,9 @@ def make_mock_delft3dfm(output_path: Path, bzs_df: pd.DataFrame) -> MagicMock:
 
 
 def make_mock_hurrywave(output_path: Path) -> MagicMock:
-    """Return a mock HurryWave model whose ``path`` points to *output_path*."""
+    """Return a mock HurrywaveModel whose ``root.path`` points to *output_path*."""
     mock = MagicMock(name="overall_hurrywave")
-    mock.path = str(output_path)
+    mock.root.path = output_path
     return mock
 
 

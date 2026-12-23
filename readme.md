@@ -11,10 +11,12 @@ to a fine (detail) model.
 | SFINCS / SfincsModel | SFINCS / SfincsModel |
 | SFINCS / SfincsModel | XBeach |
 | SFINCS / SfincsModel | BEWARE |
+| SFINCS / SfincsModel | DuneAI |
 | HurryWave | HurryWave |
 | HurryWave | SFINCS / SfincsModel |
 | HurryWave | XBeach |
 | HurryWave | BEWARE |
+| HurryWave | DuneAI |
 | Delft3D-FM | Delft3D-FM |
 | Delft3D-FM | SFINCS / SfincsModel |
 | Delft3D-FM | XBeach |

@@ -80,6 +80,10 @@ def nest1(
             from .nest1_beware_in_sfincs import nest1_beware_in_sfincs
 
             nest1_fcn = nest1_beware_in_sfincs
+        elif detail_type in ["dune_ai", "duneai"]:
+            from .nest1_dune_ai_in_sfincs import nest1_dune_ai_in_sfincs
+
+            nest1_fcn = nest1_dune_ai_in_sfincs
 
     elif overall_type == "hurrywave":
         if detail_type == "hurrywave":
@@ -98,6 +102,10 @@ def nest1(
             from .nest1_beware_in_hurrywave import nest1_beware_in_hurrywave
 
             nest1_fcn = nest1_beware_in_hurrywave
+        elif detail_type in ["dune_ai", "duneai"]:
+            from .nest1_dune_ai_in_hurrywave import nest1_dune_ai_in_hurrywave
+
+            nest1_fcn = nest1_dune_ai_in_hurrywave
 
     elif overall_type == "beware":
         if detail_type == "sfincs":

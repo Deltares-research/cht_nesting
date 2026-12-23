@@ -118,7 +118,6 @@ def nest2(
         "bctype": bctype,
         "obs_point_prefix": obs_point_prefix,
     }
-
     if overall_type == "delft3dfm":
         if detail_type == "delft3dfm":
             from .nest2_delft3dfm_in_delft3dfm import nest2_delft3dfm_in_delft3dfm
@@ -146,6 +145,10 @@ def nest2(
             from .nest2_beware_in_sfincs import nest2_beware_in_sfincs
 
             nest2_fcn = nest2_beware_in_sfincs
+        elif detail_type in ["dune_ai", "duneai"]:
+            from .nest2_dune_ai_in_sfincs import nest2_dune_ai_in_sfincs
+
+            nest2_fcn = nest2_dune_ai_in_sfincs
 
     elif overall_type == "hurrywave":
         if detail_type == "hurrywave":
@@ -164,6 +167,10 @@ def nest2(
             from .nest2_beware_in_hurrywave import nest2_beware_in_hurrywave
 
             nest2_fcn = nest2_beware_in_hurrywave
+        elif detail_type in ["dune_ai", "duneai"]:
+            from .nest2_dune_ai_in_hurrywave import nest2_dune_ai_in_hurrywave
+
+            nest2_fcn = nest2_dune_ai_in_hurrywave
 
     elif overall_type == "beware":
         if detail_type == "sfincs":
